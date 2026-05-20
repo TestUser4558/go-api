@@ -74,29 +74,37 @@ func connectDB() *sql.DB {
 // Get equip ID from cache or DB
 func getEquipID(token string) (int, error) {
 	cacheMutex.RLock()
-	id, ok := equipCache[token]
+	equipID, ok := equipCache[token]
 	cacheMutex.RUnlock()
-	if ok {
-		return id, nil
+
+	if !ok {
+		err := db.QueryRow(
+			"SELECT id FROM eqips WHERE token = ?",
+			token,
+		).Scan(&equipID)
+
+		if err != nil {
+			return 0, err
+		}
+
+		cacheMutex.Lock()
+		equipCache[token] = equipID
+		cacheMutex.Unlock()
 	}
 
-	// Not in cache → query DB
-	var equipID int
 	var usingID int
 
-	err := db.QueryRow("SELECT id FROM eqips WHERE token = ?", token).Scan(&equipID)
+	err := db.QueryRow(`
+		SELECT id
+		FROM using_eqip
+		WHERE eqip_id = ?
+		AND active = 1
+		LIMIT 1
+	`, equipID).Scan(&usingID)
+
 	if err != nil {
 		return 0, err
 	}
-
-	err = db.QueryRow("SELECT id FROM using_eqip WHERE eqip_id = ? and active = 1", equipID).Scan(&usingID)
-	if err != nil {
-		return 0, err
-	}
-
-	cacheMutex.Lock()
-	equipCache[token] = usingID
-	cacheMutex.Unlock()
 
 	return usingID, nil
 }
